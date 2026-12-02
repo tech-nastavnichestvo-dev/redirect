@@ -4,6 +4,38 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Открываем мини-приложение</title>
+  <script>
+    (function () {
+      var TARGET = "https://t.me/conferences_maxudodbot/aboutme?startapp=a_1TG6FTXpD7Atw3AyfVjNDw_lp_utmknopka";
+      window.__BLUEBTN_TARGET = TARGET;
+      var SHOPS = {
+        conferences_maxudodbot: "67zQqQuYDrlzxL5y4e9Bdl",
+        voronky_maxudod_bot: "2chtYDScaWWPSHfJ2bcYEI",
+        voronki_miniapp_bot: "3l0kP3bABZYGflusyAMsL7",
+        zapuski_vk_bot: "7OMKHmTNOUvK2ZDAjUVxN5"
+      };
+      try {
+        var params = new URLSearchParams(window.location.search);
+        var currentBot = (params.get("bot") || "").replace(/^@/, "").toLowerCase();
+        var hash = window.location.hash || "";
+        if (currentBot && SHOPS[currentBot] && hash.indexOf("tgWebAppData=") !== -1) {
+          var parsed = new URL(TARGET);
+          var segs = parsed.pathname.replace(/^\/+/, "").split("/");
+          var targetBot = (segs[0] || "").toLowerCase();
+          if (targetBot === currentBot) {
+            var startParam = parsed.searchParams.get("startapp") || "";
+            var direct = "https://list.notibot.ru/lp/" + SHOPS[currentBot] +
+              (startParam ? "?tgWebAppStartParam=" + encodeURIComponent(startParam) : "") +
+              hash;
+            window.__BLUEBTN_DIRECT = true;
+            document.documentElement.style.visibility = "hidden";
+            setTimeout(function () { document.documentElement.style.visibility = ""; }, 5000);
+            window.location.replace(direct);
+          }
+        }
+      } catch (e) {}
+    })();
+  </script>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <style>
     :root {
@@ -56,10 +88,14 @@
   </main>
   <script>
     (function () {
-      var TARGET = "https://t.me/conferences_maxudodbot/aboutme?startapp=a_1TG6FTXpD7Atw3AyfVjNDw_lp_utmknopka";
+      if (window.__BLUEBTN_DIRECT) return;
+      var TARGET = window.__BLUEBTN_TARGET || "https://t.me/conferences_maxudodbot/aboutme?startapp=a_1TG6FTXpD7Atw3AyfVjNDw_lp_utmknopka";
       var statusEl = document.getElementById("status");
       var linkEl = document.getElementById("open-link");
+      linkEl.href = TARGET;
+      var openedViaSdk = false;
       var wasHidden = false;
+      var closeTimer = null;
 
       function webApp() {
         return window.Telegram && Telegram.WebApp ? Telegram.WebApp : null;
@@ -73,18 +109,34 @@
         return false;
       }
 
+      function closeStub() {
+        var tw = webApp();
+        if (tw && typeof tw.close === "function") tw.close();
+      }
+
       document.addEventListener("visibilitychange", function () {
+        if (!openedViaSdk) return;
         if (document.visibilityState === "hidden") {
           wasHidden = true;
-        } else if (document.visibilityState === "visible" && wasHidden) {
-          var tw = webApp();
-          if (tw && typeof tw.close === "function") tw.close();
+          if (!closeTimer) {
+            closeTimer = setTimeout(function () {
+              closeTimer = null;
+              if (document.visibilityState === "hidden") closeStub();
+            }, 400);
+          }
+        } else if (document.visibilityState === "visible") {
+          if (closeTimer) {
+            clearTimeout(closeTimer);
+            closeTimer = null;
+          }
+          if (wasHidden) closeStub();
         }
       });
 
       function openViaSdk(tw) {
         if (!tw || typeof tw.openTelegramLink !== "function") return false;
         if (typeof tw.ready === "function") tw.ready();
+        openedViaSdk = true;
         tw.openTelegramLink(TARGET);
         return true;
       }
