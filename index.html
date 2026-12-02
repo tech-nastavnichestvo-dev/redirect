@@ -16,13 +16,16 @@
       };
       try {
         var params = new URLSearchParams(window.location.search);
-        var currentBot = (params.get("bot") || "").replace(/^@/, "").toLowerCase();
+        var currentBot = (params.get("bot") || "").trim().replace(/^@/, "").toLowerCase();
         var hash = window.location.hash || "";
-        if (currentBot && SHOPS[currentBot] && hash.indexOf("tgWebAppData=") !== -1) {
+        if (currentBot && Object.prototype.hasOwnProperty.call(SHOPS, currentBot) && /[#&]tgWebAppData=[^&]+/.test(hash)) {
           var parsed = new URL(TARGET);
-          var segs = parsed.pathname.replace(/^\/+/, "").split("/");
-          var targetBot = (segs[0] || "").toLowerCase();
-          if (targetBot === currentBot) {
+          var host = (parsed.hostname || "").toLowerCase();
+          var segs = parsed.pathname.replace(/^\/+|\/+$/g, "").split("/");
+          if ((host === "t.me" || host === "telegram.me") &&
+              segs.length === 2 &&
+              segs[0].toLowerCase() === currentBot &&
+              segs[1].toLowerCase() === "aboutme") {
             var startParam = parsed.searchParams.get("startapp") || "";
             var direct = "https://list.notibot.ru/lp/" + SHOPS[currentBot] +
               (startParam ? "?tgWebAppStartParam=" + encodeURIComponent(startParam) : "") +
@@ -88,17 +91,26 @@
   </main>
   <script>
     (function () {
-      if (window.__BLUEBTN_DIRECT) return;
       var TARGET = window.__BLUEBTN_TARGET || "https://t.me/conferences_maxudodbot/aboutme?startapp=a_1TG6FTXpD7Atw3AyfVjNDw_lp_utmknopka";
       var statusEl = document.getElementById("status");
       var linkEl = document.getElementById("open-link");
       linkEl.href = TARGET;
       var openedViaSdk = false;
-      var wasHidden = false;
+      var wasBackgrounded = false;
+      var isBackgrounded = false;
       var closeTimer = null;
 
       function webApp() {
         return window.Telegram && Telegram.WebApp ? Telegram.WebApp : null;
+      }
+
+      function isTmeUrl(url) {
+        try {
+          var h = (new URL(url).hostname || "").toLowerCase();
+          return h === "t.me" || h === "telegram.me";
+        } catch (e) {
+          return false;
+        }
       }
 
       function insideTelegram(tw) {
@@ -114,27 +126,45 @@
         if (tw && typeof tw.close === "function") tw.close();
       }
 
-      document.addEventListener("visibilitychange", function () {
+      function onBackground() {
         if (!openedViaSdk) return;
-        if (document.visibilityState === "hidden") {
-          wasHidden = true;
-          if (!closeTimer) {
-            closeTimer = setTimeout(function () {
-              closeTimer = null;
-              if (document.visibilityState === "hidden") closeStub();
-            }, 400);
-          }
-        } else if (document.visibilityState === "visible") {
-          if (closeTimer) {
-            clearTimeout(closeTimer);
+        wasBackgrounded = true;
+        isBackgrounded = true;
+        if (!closeTimer) {
+          closeTimer = setTimeout(function () {
             closeTimer = null;
-          }
-          if (wasHidden) closeStub();
+            if (isBackgrounded) closeStub();
+          }, 400);
         }
+      }
+
+      function onForeground() {
+        if (!openedViaSdk) return;
+        if (closeTimer) {
+          clearTimeout(closeTimer);
+          closeTimer = null;
+        }
+        if (wasBackgrounded && isBackgrounded) {
+          isBackgrounded = false;
+          closeStub();
+        } else {
+          isBackgrounded = false;
+        }
+      }
+
+      document.addEventListener("visibilitychange", function () {
+        if (document.visibilityState === "hidden") onBackground();
+        else if (document.visibilityState === "visible") onForeground();
       });
 
+      var initialTw = webApp();
+      if (initialTw && typeof initialTw.onEvent === "function") {
+        initialTw.onEvent("deactivated", onBackground);
+        initialTw.onEvent("activated", onForeground);
+      }
+
       function openViaSdk(tw) {
-        if (!tw || typeof tw.openTelegramLink !== "function") return false;
+        if (!tw || typeof tw.openTelegramLink !== "function" || !isTmeUrl(TARGET)) return false;
         if (typeof tw.ready === "function") tw.ready();
         openedViaSdk = true;
         tw.openTelegramLink(TARGET);
@@ -152,11 +182,15 @@
 
       linkEl.addEventListener("click", function (event) {
         var tw = webApp();
-        if (insideTelegram(tw) && typeof tw.openTelegramLink === "function") {
+        if (insideTelegram(tw) && openViaSdk(tw)) {
           event.preventDefault();
-          openViaSdk(tw);
         }
       });
+
+      if (window.__BLUEBTN_DIRECT) {
+        statusEl.textContent = "Если окно не открылось, нажмите кнопку ниже.";
+        return;
+      }
 
       openTarget();
     })();
